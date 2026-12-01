@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HUAWEI FreeClip增强</string>
+    <string name="module_desc">HUAWEI FreeClip 增强：连接 / 入盒弹出电量卡片、电量语音、通知播报，纯 App 实现，不依赖 Xposed</string>
+    <string-array name="xposed_scope">
+        <item>com.android.bluetooth</item>
+    </string-array>
+</resources>

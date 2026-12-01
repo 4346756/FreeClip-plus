@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:allowBackup="false">
+
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="@string/module_desc" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
+
+        <!-- 纯 App 触发入口：静态注册蓝牙连接广播，无需 Xposed -->
+        <receiver
+            android:name=".BtConnectReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.a2dp.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <!-- 适配器级连接状态：部分 ROM / LE Audio 设备断开只发这一条 -->
+                <action android:name="android.bluetooth.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 入盒触发：监听蓝牙断开广播，摘下耳机放入充电盒时弹出「已入盒」卡片 -->
+        <receiver
+            android:name=".BtInCaseReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+                <action android:name="android.bluetooth.a2dp.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <!-- 适配器级连接状态：部分 ROM / LE Audio 设备断开只发这一条 -->
+                <action android:name="android.bluetooth.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 开机自启：确保接收器在重启后仍有效 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 前台服务：保活并编排「先弹卡片、后补电量」 -->
+        <service
+            android:name=".PopupService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+
+        <!-- 通知播报服务（AirPods 式）：朗读其他 App 通知，跳过本 App 内容 -->
+        <service
+            android:name=".NotifReaderService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 弹窗本体 -->
+        <activity
+            android:name=".PopupActivity"
+            android:exported="false"
+            android:theme="@style/PopupTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask" />
+
+        <!-- 自检 / 设置主页：不挂 LAUNCHER 过滤器，桌面入口由下面的别名提供，
+             这样「隐藏桌面图标」只需禁用别名，不动应用本体 -->
+        <activity
+            android:name=".DiagnosticActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/SettingsTheme"
+            android:launchMode="singleTask" />
+
+        <!-- 桌面入口别名：隐藏图标 = 禁用此组件（DONT_KILL_APP） -->
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:targetActivity=".DiagnosticActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="@string/app_name"
+            android:theme="@style/SettingsTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 模块设置入口（Xposed 官方约定）：
+             LSPosed 管理器在模块页右下角那颗 ▶ 按钮，就是用它来「打开模块设置」的。
+             AppHelper.getSettingsIntent 先查 MAIN + de.robv.android.xposed.category.MODULE_SETTINGS，
+             命中才显示按钮 —— 所以只要这个别名保持 enabled，「隐藏桌面图标」就影响不到它。 -->
+        <activity-alias
+            android:name=".SettingsAlias"
+            android:targetActivity=".DiagnosticActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="@string/app_name"
+            android:theme="@style/SettingsTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 兜底入口：CATEGORY_INFO 不进桌面 / 抽屉，但 getLaunchIntentForPackage 能命中。
+             于是「系统设置 → 应用 → FreeClip → 打开」以及 LSPosed 管理器里的「打开」，
+             在桌面图标隐藏后依然能直达设置页。隐藏图标只会禁用上面的 LAUNCHER 别名。 -->
+        <activity-alias
+            android:name=".InfoAlias"
+            android:targetActivity=".DiagnosticActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="@string/app_name"
+            android:theme="@style/SettingsTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 板块一：耳机弹窗设置 -->
+        <activity android:name=".PopupBoardActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <!-- 板块二：通知播报设置 -->
+        <activity android:name=".NotifSettingsActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".ContentSettingsActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".CleanRulesActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".SpeakerDeviceActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".VoiceSettingsActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".WhitelistActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".DndActivity" android:exported="false" android:theme="@style/SettingsTheme" />
+    </application>
+
+</manifest>

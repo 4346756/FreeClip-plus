@@ -1,0 +1,2 @@
+-keep class com.huawei.freeclip.popup.** { *; }
+-dontwarn de.robv.android.xposed.**

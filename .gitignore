@@ -1,0 +1,24 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 签名与构建产物（不入库）
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.log
+
+# 例外：release 目录里的正式安装包要随仓库发布
+!release/*.apk
