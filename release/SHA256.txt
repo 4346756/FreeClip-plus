@@ -1,1 +1,4 @@
-92aa0def48ad06e2baaa6d0b388d7c4a9888cd9ab5fe180ec4d9a511a7d7b0b9  HUAWEI-FreeClip-Plus-v6.1.apk
+HUAWEI-FreeClip-Plus-v6.5.apk
+SHA-256: 6fabcac7d3be5f95db02cd149cf016b76959ddcba533688bc954f48f6fe67cd8
+Certificate SHA-256: 18a45a8f0a5f75e3c29c42186dd540b8c831d54718f364b93825b2e1d2c6fa10
+versionCode: 36 / versionName: 6.5

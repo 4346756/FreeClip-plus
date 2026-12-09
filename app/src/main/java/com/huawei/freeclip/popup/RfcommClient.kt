@@ -24,11 +24,25 @@ internal object RfcommClient {
         0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0xFB.toByte(), 0xB9.toByte(),
     )
 
-    /** 已知不属于耳机电量控制的服务 UUID，建立 SPP 连接时排除。 */
+    /** 已知不属于耳机电量控制的服务 UUID，建立 SPP 连接时排除（对齐上游服务策略）。 */
     private val AUDIO_UUID_PREFIXES = listOf(
         "00001108", "0000110a", "0000110b", "0000110c", "0000110d",
-        "0000110e", "0000111e", "0000111f", "00001132",
+        "0000110e", "0000110f", "00001112", "0000111e", "0000111f", "00001132",
     )
+
+    // 恢复到上一版的快速窗口：跨帧合并已经解决「真实电量被 0 覆盖」，
+    // 不再需要靠拉长超时来等数据。二次查询与更多候选 UUID 保留作为「偶尔读不到」的兜底。
+    private const val CONNECT_TIMEOUT_MS = 3_000L
+    private const val READ_TIMEOUT_MS = 1_600L
+    private const val SILENCE_GAP_MS = 250L
+
+    /**
+     * 至少有一路真正读到电量才算成功。
+     * 旧代码用 `>= 0`，于是「两只耳朵都在盒里（协议上报 0）」也被当成读取成功，
+     * 卡片直接显示 0% 且不再重试 —— 这正是「经常有一只耳朵 0%」的成因之一。
+     */
+    private fun isUsable(b: Battery?): Boolean =
+        b != null && (b.left.battery > 0 || b.right.battery > 0 || b.case.battery > 0)
 
     fun readBattery(device: BluetoothDevice, totalBudgetMs: Long = 20_000L): Battery? {
         val deadline = System.nanoTime() + totalBudgetMs * 1_000_000L
@@ -40,17 +54,34 @@ internal object RfcommClient {
             var socket: BluetoothSocket? = null
             try {
                 socket = candidate.create() ?: continue
-                if (!connectWithTimeout(socket, 3_000L)) {
+                if (!connectWithTimeout(socket, CONNECT_TIMEOUT_MS)) {
                     closeQuietly(socket)
                     continue
                 }
                 val out = socket.outputStream
-                out.write(QUERY)
-                out.flush()
-                val response = collectResponse(socket.inputStream, 1_600L)
-                val battery = BatteryParser.parse(response)
-                if (battery != null && (battery.left.battery >= 0 || battery.right.battery >= 0)) {
-                    XposedLog.i("$TAG battery read ok via ${candidate.label}: L=${battery.left.battery} R=${battery.right.battery} case=${battery.case.battery}")
+                val input = socket.inputStream
+                var response = ByteArray(0)
+
+                // 同一条 SPP 连接上最多问两次，但「两只耳都读到真实电量」就立刻返回：
+                //  - 两耳都就绪的最常见场景，一次查询即走，弹出最快；
+                //  - 缺一路时再问一次，把第二帧并进 response，靠跨帧合并补齐另一只耳，
+                //    减少「某只耳 -- / 0%」。这比 v6.2 无条件问两次更快。
+                val battery = run {
+                    repeat(2) { attempt ->
+                        out.write(QUERY)
+                        out.flush()
+                        val chunk = collectResponse(input, READ_TIMEOUT_MS)
+                        if (chunk.isNotEmpty()) response = response + chunk
+                        val parsed = BatteryParser.parse(response)
+                        val bothEarbuds = parsed != null && parsed.left.battery > 0 && parsed.right.battery > 0
+                        if (bothEarbuds || isUsable(parsed) && attempt == 1) return@run parsed
+                        XposedLog.i("$TAG candidate ${candidate.label} attempt ${attempt + 1}: L=${parsed?.left?.battery} R=${parsed?.right?.battery} case=${parsed?.case?.battery}")
+                    }
+                    BatteryParser.parse(response)
+                }
+                if (isUsable(battery)) {
+                    val b = battery!!
+                    XposedLog.i("$TAG battery read ok via ${candidate.label}: L=${b.left.battery} R=${b.right.battery} case=${b.case.battery}")
                     return battery
                 }
             } catch (t: Throwable) {
@@ -132,7 +163,7 @@ internal object RfcommClient {
                 }
                 continue
             }
-            if (lastReadAt > 0L && System.nanoTime() - lastReadAt >= 250_000_000L) break
+            if (lastReadAt > 0L && System.nanoTime() - lastReadAt >= SILENCE_GAP_MS * 1_000_000L) break
             Thread.sleep(20L)
         }
         return output.toByteArray()

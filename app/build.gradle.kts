@@ -11,8 +11,8 @@ android {
         applicationId = "com.huawei.freeclip.popup"
         minSdk = 28
         targetSdk = 35
-        versionCode = 32
-        versionName = "6.1"
+        versionCode = 36
+        versionName = "6.5"
     }
 
     buildFeatures {

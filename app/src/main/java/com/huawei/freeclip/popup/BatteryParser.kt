@@ -16,21 +16,44 @@ internal object BatteryParser {
     private const val FIELD_LEVELS = 0x02
     private const val FIELD_CHARGING = 0x03
 
+    /**
+     * 跨帧合并：一次响应里往往连续来了好几帧（状态帧 + 电量帧，或同一电量帧多发几次）。
+     * 旧代码用 `latest = ...` 只保留最后一帧，而最后一帧常常是「该耳未就绪」的哨兵 0，
+     * 于是前面帧里已经读到的真实电量被 0 覆盖 —— 这正是「不固定哪只耳显示 0%」的根因。
+     *
+     * 现在对每一路分别合并：
+     *  - 左右耳、充电盒：0 都是「无数据」哨兵，一律跳过（按用户要求盒也不显示 0%），
+     *    取所有帧里最后一个 >0 的真实值。
+     *  - 只有真正给出过有效值的一路才算「读到」，其余留给缓存补齐。
+     */
     fun parse(stream: ByteArray): Battery? {
-        var latest: Battery? = null
+        var left: Pod? = null
+        var right: Pod? = null
+        var casePod: Pod? = null
         frames(stream).forEach { frame ->
             if (frame.u8(4) != BATTERY_SERVICE || frame.u8(5) !in BATTERY_COMMANDS) return@forEach
             val fields = parseFields(frame, 6, frame.size - CHECKSUM_SIZE)
             val levels = fields[FIELD_LEVELS] ?: return@forEach
             if (levels.size < 2) return@forEach
             val charging = fields[FIELD_CHARGING] ?: byteArrayOf()
-            latest = Battery(
-                left = levels.podAt(0, charging),
-                right = levels.podAt(1, charging),
-                case = levels.podAt(2, charging),
-            )
+
+            fun merge(current: Pod?, index: Int): Pod? {
+                val incoming = levels.podAt(index, charging)
+                // 0 是「无数据」哨兵：左右耳、充电盒一律跳过，不显示为 0%。
+                if (incoming.battery <= 0) return current
+                return incoming
+            }
+            left = merge(left, 0)
+            right = merge(right, 1)
+            casePod = merge(casePod, 2)
         }
-        return latest
+        // 三路都没给出有效值 → 这次响应没读到电量
+        if (left == null && right == null && casePod == null) return null
+        return Battery(
+            left = left ?: Pod(),
+            right = right ?: Pod(),
+            case = casePod ?: Pod(),
+        )
     }
 
     private fun frames(stream: ByteArray): Sequence<ByteArray> = sequence {

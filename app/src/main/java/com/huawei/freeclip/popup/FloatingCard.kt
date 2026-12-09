@@ -50,6 +50,9 @@ internal object FloatingCard {
     fun canDraw(context: Context): Boolean =
         Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
 
+    /** 当前是否有一张卡片正在显示（供状态跟踪判断该原地更新还是重新弹出）。 */
+    fun isShowing(): Boolean = currentCard != null
+
     /** 确保宿主窗口存在（整个进程生命周期内只 addView 一次）。 */
     private fun ensureHost(context: Context): FrameLayout? {
         host?.let { return it }
@@ -128,9 +131,9 @@ internal object FloatingCard {
             try {
                 val card = CardViewFactory.build(
                     context, name,
-                    battery?.left?.battery ?: -1, battery?.left?.charging ?: false || inCase,
-                    battery?.right?.battery ?: -1, battery?.right?.charging ?: false || inCase,
-                    battery?.case?.battery ?: -1, battery?.case?.charging ?: false,
+                    battery?.left?.effectiveLevel(true) ?: -1, battery?.left?.charging ?: false || inCase,
+                    battery?.right?.effectiveLevel(true) ?: -1, battery?.right?.charging ?: false || inCase,
+                    battery?.case?.effectiveLevel(false) ?: -1, battery?.case?.charging ?: false,
                     subtitle = subtitle,
                 )
                 // 挂载前设好入场初态，避免首帧不透明闪现
@@ -167,9 +170,9 @@ internal object FloatingCard {
                 return@post
             }
             val myGen = gen
-            updateCell(card, 0, "左耳", battery?.left?.battery ?: -1, (battery?.left?.charging ?: false) || inCase, myGen)
-            updateCell(card, 1, "右耳", battery?.right?.battery ?: -1, (battery?.right?.charging ?: false) || inCase, myGen)
-            updateCell(card, 2, "充电盒", battery?.case?.battery ?: -1, battery?.case?.charging ?: false, myGen)
+            updateCell(card, 0, "左耳", battery?.left?.effectiveLevel(true) ?: -1, (battery?.left?.charging ?: false) || inCase, myGen)
+            updateCell(card, 1, "右耳", battery?.right?.effectiveLevel(true) ?: -1, (battery?.right?.charging ?: false) || inCase, myGen)
+            updateCell(card, 2, "充电盒", battery?.case?.effectiveLevel(false) ?: -1, battery?.case?.charging ?: false, myGen)
             scheduleDismiss(myGen, autoHideMs)
             XposedLog.i("FloatingCard: battery updated in place gen=$myGen")
         }

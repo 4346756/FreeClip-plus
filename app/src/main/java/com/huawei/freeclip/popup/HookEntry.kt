@@ -157,37 +157,43 @@ class HookEntry : IXposedHookLoadPackage {
 
     private fun buildSummary(name: String, b: Battery?): String {
         if (b == null) return "已连接，$name\n电量读取中或未获取到"
-        fun pod(p: Pod, label: String) = if (p.battery >= 0) {
-            "$label ${p.battery}%${if (p.charging) " ⚡" else ""}"
-        } else "$label --"
-        return "${pod(b.left, "左耳")}  ${pod(b.right, "右耳")}  ${pod(b.case, "充电盒")}"
+        fun pod(p: Pod, label: String, isEarbud: Boolean): String {
+            val level = p.effectiveLevel(isEarbud)
+            return if (level >= 0) {
+                "$label $level%${if (p.charging) " ⚡" else ""}"
+            } else "$label --"
+        }
+        return "${pod(b.left, "左耳", true)}  ${pod(b.right, "右耳", true)}  ${pod(b.case, "充电盒", false)}"
     }
 
+    /**
+     * v6.4：不再在蓝牙进程自己读 RFCOMM + 弹 PopupActivity。
+     *
+     * 两个致命问题：
+     *  1) 本进程是 com.android.bluetooth，从这里启动本 App 未导出的 Activity 会被系统拒绝，
+     *     原来的读电量 + 弹窗链路经常白忙一场；
+     *  2) 更严重：它与 App 进程的 PopupService 同时去读「同一副耳机」的同一条 RFCOMM/SPP
+     *     通道，两边互相抢占 —— 一边连上另一边就失败，这正是「首次读不到 / 弹出慢、
+     *     要等很久才出数字」的根因。
+     *
+     * 现在统一：这里只负责把连接事件转发给 App 进程的前台服务，
+     * 由 PopupService 独占读取、弹卡片、并在状态变化时原地刷新。
+     */
     private fun readAndShow(context: Context, device: BluetoothDevice, name: String) {
-        worker.execute {
-            val shown = AtomicBoolean(false)
-            val doPopup = { b: Battery? ->
-                if (shown.compareAndSet(false, true)) {
-                    Diag.log("showPopup battery=$b")
-                    mainHandler.post {
-                        Notifier.show(context, "🎧 $name 已连接", buildSummary(name, b))
-                        showPopup(context, device, name, b)
-                    }
-                }
+        val intent = Intent(context, PopupService::class.java).apply {
+            putExtra(PopupService.EXTRA_NAME, name)
+            putExtra(PopupService.EXTRA_DEVICE, device)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                @Suppress("DEPRECATION")
+                context.startService(intent)
             }
-            worker.execute {
-                Thread.sleep(WATCHDOG_MS)
-                if (!shown.get()) { Diag.log("watchdog -> popup (no battery)"); doPopup(null) }
-            }
-            Thread.sleep(INITIAL_DELAY_MS)
-            var battery: Battery? = null
-            repeat(READ_RETRIES) { attempt ->
-                battery = RfcommClient.readBattery(device)
-                if (battery != null) { doPopup(battery); return@repeat }
-                Diag.log("battery attempt ${attempt + 1} failed")
-                Thread.sleep(RETRY_DELAY_MS)
-            }
-            doPopup(battery)
+            Diag.log("forward -> PopupService OK (no local RFCOMM read)")
+        } catch (t: Throwable) {
+            Diag.log("forward -> PopupService FAILED: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -197,11 +203,11 @@ class HookEntry : IXposedHookLoadPackage {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
                 putExtra(EXTRA_NAME, name)
-                putExtra(EXTRA_LEFT, battery?.left?.battery ?: -1)
+                putExtra(EXTRA_LEFT, battery?.left?.effectiveLevel(true) ?: -1)
                 putExtra(EXTRA_LEFT_CHARGING, battery?.left?.charging ?: false)
-                putExtra(EXTRA_RIGHT, battery?.right?.battery ?: -1)
+                putExtra(EXTRA_RIGHT, battery?.right?.effectiveLevel(true) ?: -1)
                 putExtra(EXTRA_RIGHT_CHARGING, battery?.right?.charging ?: false)
-                putExtra(EXTRA_CASE, battery?.case?.battery ?: -1)
+                putExtra(EXTRA_CASE, battery?.case?.effectiveLevel(false) ?: -1)
                 putExtra(EXTRA_CASE_CHARGING, battery?.case?.charging ?: false)
             }
             context.startActivity(intent)
@@ -223,6 +229,9 @@ class HookEntry : IXposedHookLoadPackage {
         private const val INITIAL_DELAY_MS = 700L
         private const val READ_RETRIES = 2
         private const val RETRY_DELAY_MS = 700L
+        // 恢复到上一版：读取窗口收紧（跨帧合并已提升成功率，不再靠拉长等待），
+        // 弹出更快。看门狗回到 6s，超时就用缓存预填，不空等。
+        private const val READ_BUDGET_MS = 4_000L
         private const val WATCHDOG_MS = 6_000L
 
         const val EXTRA_NAME = "freeclip_name"

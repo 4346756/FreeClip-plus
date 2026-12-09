@@ -178,9 +178,9 @@ internal object VoiceAnnouncer {
             "电量暂时无法读取。"
         } else {
             buildString {
-                append("左耳").append(pct(b.left.battery)).append("，")
-                append("右耳").append(pct(b.right.battery)).append("，")
-                append("充电盒").append(pct(b.case.battery)).append("。")
+                append("左耳").append(pct(b.left.effectiveLevel(true))).append("，")
+                append("右耳").append(pct(b.right.effectiveLevel(true))).append("，")
+                append("充电盒").append(pct(b.case.effectiveLevel(false))).append("。")
             }
         }
         return head + body

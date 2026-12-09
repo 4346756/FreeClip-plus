@@ -39,9 +39,10 @@ class PopupActivity : Activity() {
         }
 
         val name = intent.getStringExtra(HookEntry.EXTRA_NAME) ?: "HUAWEI FreeClip"
-        val left = intent.getIntExtra(HookEntry.EXTRA_LEFT, -1)
+        // 0 是华为协议「该耳未取出」的哨兵值，不是 0% 电量，统一显示为未知。
+        val left = intent.getIntExtra(HookEntry.EXTRA_LEFT, -1).let { if (it == 0) -1 else it }
         val leftCharging = intent.getBooleanExtra(HookEntry.EXTRA_LEFT_CHARGING, false)
-        val right = intent.getIntExtra(HookEntry.EXTRA_RIGHT, -1)
+        val right = intent.getIntExtra(HookEntry.EXTRA_RIGHT, -1).let { if (it == 0) -1 else it }
         val rightCharging = intent.getBooleanExtra(HookEntry.EXTRA_RIGHT_CHARGING, false)
         val case = intent.getIntExtra(HookEntry.EXTRA_CASE, -1)
         val caseCharging = intent.getBooleanExtra(HookEntry.EXTRA_CASE_CHARGING, false)

@@ -3,7 +3,7 @@
 自用 LSPosed 模块（Pixel 9 Pro XL / Android 15），为华为 FreeClip 一代提供电量卡片弹窗与 AirPods 式通知播报。
 
 - 包名：`com.huawei.freeclip.popup`
-- 版本：`6.1`（versionCode 32）
+- 版本：`6.5`（versionCode 36）
 - 最低系统：Android 9（API 28），编译 / 目标 API 35
 - 语言：Kotlin，无第三方运行时依赖（仅 `compileOnly` 的 Xposed API）
 
@@ -11,9 +11,9 @@
 
 | 项目 | 值 |
 |---|---|
-| 当前版本 | **6.1** |
-| versionCode | 32 |
-| 安装包 | [`release/HUAWEI-FreeClip-Plus-v6.1.apk`](release/HUAWEI-FreeClip-Plus-v6.1.apk) · [Release 下载](https://github.com/4346756/FreeClip-plus/releases/latest) |
+| 当前版本 | **6.5** |
+| versionCode | 36 |
+| 安装包 | [`release/HUAWEI-FreeClip-Plus-v6.5.apk`](release/HUAWEI-FreeClip-Plus-v6.5.apk) · [Release 下载](https://github.com/4346756/FreeClip-plus/releases/latest) |
 | SHA-256 | 见 [`VERSION`](VERSION) / [`release/SHA256.txt`](release/SHA256.txt) |
 
 ## 功能
